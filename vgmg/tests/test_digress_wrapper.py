@@ -23,6 +23,11 @@ from vgmg.models.digress_checks import (  # noqa: E402
 from vgmg.tests.digress_fixture import build_random_digress, pool_smiles  # noqa: E402
 from vgmg.utils.rdkit_utils import canonicalize  # noqa: E402
 
+from vgmg.constants import DATA_DIR, QM9_FILENAME  # noqa: E402
+
+needs_qm9 = pytest.mark.skipif(not (DATA_DIR / QM9_FILENAME).exists(),
+                               reason="QM9 is not downloaded (run: make splits)")
+
 pytestmark = pytest.mark.digress
 
 
@@ -191,6 +196,7 @@ def test_svdd_runs_through_the_wrapper() -> None:
     assert len(out) == 4 and den.nfe == 4 * (3 + 1) * T                    # SVDD-PM: (M+1)*T passes per molecule
 
 
+@needs_qm9
 def test_value_diagnostics_on_real_qm9_molecules_and_digress_states() -> None:
     """The t = 0 check encodes real QM9 validation molecules; the sibling diagnostic runs on DiGress states."""
     from vgmg.config import load_config
@@ -208,6 +214,7 @@ def test_value_diagnostics_on_real_qm9_molecules_and_digress_states() -> None:
     assert out["diag_nfe"] > 0
 
 
+@needs_qm9
 def test_gnn_value_function_is_permutation_invariant_and_trains_through_the_pipeline(tmp_path) -> None:
     from vgmg.config import load_config
     from vgmg.experiments import get_value_function

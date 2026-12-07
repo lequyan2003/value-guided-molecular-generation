@@ -15,6 +15,6 @@
 | Metrics, statistics, verdict rule | Mine (RDKit for chemistry) | validity/uniqueness/novelty/diversity, paired bootstrap, pre-registered rule (`vgmg/eval/`) |
 | Experiment runner, sweeps, aggregation | Mine | Deterministic run ids, resumable sweeps, summary tables (`vgmg/experiments.py`, `scripts/`) |
 | `ToyDenoiser` | Mine | Smoke-test stand-in only; not a model of molecules |
-| AI coding assistant | Claude Code (declared) | Used for large parts of the implementation (repository scaffold, wrapper, SVDD and value-function code, experiment runner, evaluation harness, tests, job scripts, plan and documentation drafts). The research question, experimental design, pre-registered rule, decisions on what to run, and the checking of every reported number are mine; the exact wording of the declaration is in the report |
+| AI coding assistant | Claude Code (declared) | Helped with the code (scaffolding, implementation, tests, debugging), with writing the report and the proposal, and with general tasks such as notes and documentation. The research question, experimental design, pre-registered rule, decisions on what to run, and the checking of every reported number are mine; the declaration is in the report |
 
 Reported numbers come only from run records (`summary.json`, shipped in `release_results/` and regenerated with `make reproduce`); every record stores the git commit, GPU, seed and the checkpoint SHA-256.
