@@ -1,0 +1,150 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[margin=0.75in,columnsep=0.25in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{times,microtype,booktabs,graphicx,amsmath,amssymb,enumitem,array,xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
+\usepackage[compact]{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.5em}{}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.4em}{}
+\titlespacing*{\subsection}{0pt}{3pt}{1pt}
+\setlist{nosep,leftmargin=1.1em}
+\setlength{\parskip}{1.5pt}
+\setlength{\bibsep}{0pt}
+\renewcommand{\bibfont}{\footnotesize}
+\setlength{\textfloatsep}{6pt}\setlength{\floatsep}{6pt}\setlength{\intextsep}{6pt}
+\newcommand{\G}{G}
+\newcommand{\bon}{best-of-$N$}
+
+\title{\vspace{-0.4in}\Large\bfseries Soft Value-Based Decoding on a Frozen Graph-Diffusion Model:\\ A Pre-Registered Negative Result on DiGress / QM9\vspace{-2pt}}
+\author{Abel Le \\ CIS 6930 Generative AI, University of South Florida, Fall 2026 (graduate)\\ Code: \url{https://github.com/lequyan2003/value-guided-molecular-generation}}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-0.3in}
+\begin{abstract}\small\noindent
+Soft Value-Based Decoding (SVDD) steers a frozen diffusion model at inference time: at every reverse step it draws $M$ candidates, scores them with a learned value function and keeps one. The original molecule experiments use a continuous model (GDSS). I ask whether SVDD works on a \emph{discrete graph} diffusion model, DiGress trained on QM9, and whether it beats \bon{} with $N{=}M$, \emph{without} lowering validity. I fixed the decision rule before the first result (gain over best-of-$N$ larger than twice the across-seed std, and validity within 5 points of unguided). With 5 paired seeds the answer is \textbf{no}: at $M{=}10$ the SVDD-MLP collapses (SA reward $0.029\pm0.052$, validity $0.045$, against $0.800$ and $1.000$ for best-of-10 and $0.636$, $0.992$ unguided; QED $0.007$ vs.\ $0.568$). The collapse worsens with $M$, a GNN value function and four value-function variants do not fix it, and the value function ranks the children of one parent barely better than chance (within-parent Spearman $-0.13$ to $0.31$). Softmax selection and refitting the value function on its own guided rollouts restore validity but not the reward. The training-free SVDD-PM variant, which scores the decoded prediction of the clean graph, is the best method ($0.862$ SA, $0.590$ QED) at $(M{+}1)\times$ the passes and with halved uniqueness. All conclusions are conditional on one DiGress training run.
+\end{abstract}
+
+\section{Introduction and Research Question}
+Reward-guided generation usually fine-tunes the generator, e.g.\ with reinforcement learning~\cite{black2024ddpo}, which is costly and changes the model. SVDD~\cite{li2024svdd} instead leaves a pretrained diffusion model frozen: at each reverse step $t$ it samples $M$ children $\G_{t-1}^{(m)}\sim p_\theta(\cdot\mid\G_t)$, evaluates a value function $\hat v(\G_{t-1}^{(m)})\approx \alpha\log\mathbb{E}[e^{r(\G_0)/\alpha}\mid \G_{t-1}]$ and keeps one child (argmax, or sampled $\propto e^{\hat v/\alpha}$). If $\hat v$ were exact and $M\to\infty$, this samples the reward-tilted distribution. The paper's molecule experiments use GDSS~\cite{jo2022gdss} on ZINC-250k and defer DiGress~\cite{vignac2023digress} to future work. Whether SVDD works on a discrete graph diffusion model is therefore open.
+
+\textbf{Research question.} Does SVDD with a learned value function, applied to a frozen DiGress model trained on QM9, raise the mean synthetic-accessibility (SA) and QED reward of generated molecules more than \bon{} sampling with $N{=}M$ independent samples per slot, without lowering validity, and how does the advantage scale with $M$? \textbf{Falsifiable outcome (fixed before the runs):} the hypothesis is wrong if, at $M{=}10$, SVDD-MLP's mean-reward gain over best-of-$N$ is not larger than twice the across-seed standard deviation (the larger of the two methods'), or if its validity is more than 5 points below unguided DiGress.
+
+\textbf{Contributions.} (i) A batched implementation of SVDD for DiGress whose one network pass serves all $M$ children, verified by exactness tests; (ii) a cost-counted, pre-registered, multi-seed comparison with best-of-$N$, SVDD-PM, a random-selection control, a GNN value function and $M\in\{1,5,10,20\}$; (iii) a diagnosis of why the learned value function fails (ranking error and distribution shift) with two exploratory remedies that also fail. The result is negative and is reported as such.
+
+\section{Related Work}
+\textbf{Guidance of diffusion models.} Classifier guidance~\cite{dhariwal2021guidance} needs gradients of a differentiable proxy and is awkward for discrete graphs; DiGress offers regressor guidance for continuous properties and discrete guidance~\cite{nisonoff2024discrete} adapts this to discrete state spaces, both needing a differentiable predictor trained on noisy inputs. SVDD is derivative-free: it needs only a value that can be evaluated on a sampled child, so non-differentiable rewards such as RDKit scores fit directly. \textbf{Fine-tuning} with RL (DDPO~\cite{black2024ddpo}) or entropy-regularized control~\cite{uehara2024finetuning} changes the weights; I do not compare against it (outside the compute budget, and a different trade-off).
+
+\textbf{Inference-time search.} Best-of-$N$ is a strong baseline for reward optimization~\cite{gao2023overopt}; SVDD's own paper compares against it at equal wall-clock. Ma et al.~\cite{ma2025inference} study search over noise candidates for images. TreeDiff~\cite{zhao2026treediff} benchmarks SVDD and best-of-$N$ under matched compute on a different graph model (GraphDiT) and proposes tree search. \textbf{Where this work sits:} I test SVDD on a discrete graph diffusion model, count network passes (DiGress's denoiser is the cost, and one pass serves all $M$ children), pre-register the comparison, and diagnose the value function. The closest prior setting (SVDD on GDSS) reports gains; my result on DiGress is the opposite for the learned value function and the same sign as the original paper only for the training-free variant.
+
+\section{Method}
+\textbf{Frozen model.} DiGress~\cite{vignac2023digress} is a discrete diffusion model~\cite{austin2021d3pm,ho2020ddpm} over node and edge types with $T{=}500$ steps. Its network predicts the clean graph $p_\theta(\G_0\mid\G_t)$, and the reverse kernel is $p_\theta(\G_{t-1}\mid\G_t)=\sum_{\G_0}q(\G_{t-1}\mid\G_t,\G_0)\,p_\theta(\G_0\mid\G_t)$. The official QM9 checkpoint link is dead (repository issue~\#109), so I trained the repository's unmodified \texttt{qm9\_no\_h} configuration once (seed 0, 1000 epochs, PyTorch 2.0.1, one RTX 4090, about 6.4 h) and froze it (SHA-256 \texttt{ef376a81\dots}, released with the code). All DiGress code is used unmodified; my wrapper adds \emph{propose}: one forward pass gives $p_\theta(\G_0\mid\G_t)$ and $M$ i.i.d.\ children are drawn from the posterior of each parent. Exactness tests check the posterior against DiGress's own helper (max difference $1.2\times10^{-7}$), validity/uniqueness against DiGress's sampler, and the pass counter; all pass.
+
+\textbf{Rewards.} SA reward $(10-\mathrm{SA})/9$~\cite{ertl2009sa} and QED~\cite{bickerton2012qed} from RDKit~\cite{rdkit}; invalid molecules (not sanitizable, or not connected) score $0$. One value function is trained per reward.
+
+\textbf{Value functions.} $\hat v_\phi(\G_t,t)$ regresses $r(\G_0)$ onto partial graphs by MSE (the SVDD Monte-Carlo estimator, $\alpha$-free for the argmax rule). Training data: $10{,}000$ unguided rollouts from the frozen model, $20$ random timesteps per chain (200k rows); $1{,}000$ separate chains for validation (20k rows); independent random streams from evaluation. Adam, lr $10^{-3}$, batch 256, 3000 steps, the checkpoint with the lowest validation MSE is kept. \textbf{MLP:} input is the pooled atom-type and bond-type histograms of $\G_t$ plus a timestep embedding $[t/T,\sin(2\pi kt/T),\cos(2\pi kt/T)]_{k\le4}$; 2 hidden layers of 128 units. \textbf{GNN:} 3 dense message-passing layers (hidden 64) with one message channel per bond class (including ``no bond''), residual connections, masked mean+sum readout and the same timestep embedding.
+
+\textbf{Selection.} At each step, draw $M$ children, score them, keep $\arg\max_m\hat v$ (pre-registered primary) or sample $\propto e^{\hat v/\alpha}$ (exploratory). \textbf{SVDD-PM} (training-free) scores a child by $r(\hat\G_0)$, the reward of the decoded denoiser prediction, which costs one extra pass per candidate. \textbf{Baselines.} B1: unguided. B2: \bon{} with $N{=}M$: draw $M$ unguided molecules per slot and keep the one with the highest \emph{true} reward (an oracle selector, deliberately strong). B3: SVDD-PM. Control: random selection among the $M$ children through the same sampler, which isolates the value signal from the extra candidates. \textbf{Cost.} Network passes per molecule: $T$ for unguided and SVDD-MLP/GNN, $(M{+}1)T$ for SVDD-PM, $MT$ for \bon{}. SVDD-MLP therefore matches best-of-$N$ in \emph{candidates} but uses $M\times$ fewer passes.
+
+\section{Experimental Setup}
+\textbf{Data.} QM9~\cite{ramakrishnan2014qm9} (133,885 molecules, $\le9$ heavy atoms, no personal data); DiGress trains on its own seeded split and afterwards I only generate. QM9 is the novelty reference. Three seeded, disjoint 1k index splits of real molecules check only the reward code and the value-function predictions at $t{=}0$; they are never used for training or tuning. \textbf{Protocol.} Each run generates $N{=}2{,}000$ molecules in batches of 512. Seeds $0$--$2$ for every run, plus seeds $3$--$4$ at the headline point ($M{=}10$: B1, B2, SVDD-MLP); the value function is retrained per seed. Seed streams for rollouts, network initialization and evaluation sampling are independent. \textbf{Metrics.} Mean reward (invalid $=0$; primary), top-10\% reward, validity (RDKit-sanitizable and connected, stricter than DiGress's largest-fragment convention, also logged), uniqueness, novelty vs.\ QM9, diversity (1 $-$ mean pairwise ECFP4 Tanimoto), passes and wall-clock. Reported as mean$\pm$std over seeds ($n$ in Table~\ref{tab:main}). \textbf{Decision rule} (\texttt{preregistered\_verdict}): SVDD wins iff mean gain over B2 $>2\times\max$(across-seed std of the two methods) \emph{and} mean validity $\ge$ B1 validity $-0.05$; paired by seed; a paired bootstrap 95\% CI over molecules is reported next to it. The rule and all analysis code were committed before any DiGress result existed. \textbf{Hardware.} Runs used one NVIDIA TITAN RTX (GAIVI cluster, PyTorch 2.0.1, CUDA 11.8) or one RTX 4090 (CSAIL workstation; SA SVDD-PM, the SA random control and some best-of-10 seeds); the GPU of every run is recorded in the run records and in \texttt{summary.csv}. DiGress was trained on the 4090. Every run record stores config, seed, git commit, GPU and checkpoint hash. Wall-clock is compared only within one GPU type. After the talk the experiments took about 28 GPU-hours on GAIVI (elapsed time from the job ledger), plus DiGress training (about 11 GPU-hours on workstation GPUs); talk-era runs are not included in this figure.
+
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Method & $n$ & SA reward & SA valid. & QED reward & QED valid. & SA uniq. & SA top-10\% & passes/mol.\\\midrule
+B1 unguided & 5 & $0.636\pm0.003$ & 0.992 & $0.463\pm0.002$ & 0.992 & 0.992 & 0.822 & 500\\
+B2 best-of-10 (oracle) & 5 & $0.800\pm0.002$ & 1.000 & $0.568\pm0.000$ & 1.000 & 0.958 & 0.905 & 5000\\
+Random selection among 10 & 3 & $0.636\pm0.002$ & 0.991 & $0.463\pm0.003$ & 0.991 & 0.991 & 0.823 & 500\\
+\textbf{SVDD-MLP, argmax (primary)} & 5 & $\mathbf{0.029\pm0.052}$ & \textbf{0.045} & $\mathbf{0.007\pm0.011}$ & \textbf{0.018} & 0.613 & 0.205 & 500\\
+SVDD-GNN, argmax (A2) & 3 & $0.140\pm0.131$ & 0.227 & $0.027\pm0.029$ & 0.056 & 0.387 & 0.526 & 500\\
+SVDD-PM, no learned value (B3) & 3 & $0.862\pm0.005$ & 0.977 & $0.590\pm0.001$ & 0.980 & 0.544 & 0.998 & 5500\\
+\emph{Expl.}: SVDD-MLP softmax $\alpha{=}0.1$ & 3 & $0.669\pm0.001$ & 0.987 & not run & & 0.991 & 0.845 & 500\\
+\emph{Expl.}: SVDD-MLP refit (H4) & 3 & $0.617\pm0.077$ & 0.816 & $0.374\pm0.188$ & 0.750 & 0.687 & 0.942 & 500\\
+\bottomrule
+\end{tabular}
+\caption{Main results at $M{=}10$, frozen DiGress, 2000 molecules per run, mean$\pm$std over $n$ seeds (validity: mean only). Real QM9 molecules score $0.631$ (SA) and $0.466$ (QED). Pre-registered verdict (5 paired seeds): SVDD-MLP vs.\ B2 gain $-0.770$ (SA, noise $0.052$, bootstrap CI $[-0.773,-0.768]$) and $-0.560$ (QED, noise $0.011$); validity $0.947$ / $0.974$ below B1; \textbf{SVDD does not win}. On seeds 0--2 alone the verdict is the same ($-0.791$, $-0.559$).}
+\label{tab:main}
+\end{table*}
+
+\section{Results}
+\textbf{Main comparison.} Table~\ref{tab:main} and Fig.~\ref{fig:main} give the result. Best-of-10 raises the reward over unguided DiGress by $0.164$ (SA) and $0.105$ (QED) with perfect validity, at ten times the passes. SVDD-MLP with argmax selection does not improve over unguided sampling: it collapses to near-zero validity ($0.045$ SA, $0.018$ QED) and reward ($0.029$, $0.007$), so the gain over best-of-10 is $-0.770$ and $-0.560$ against a seed noise of $0.052$ and $0.011$. Both clauses of the pre-registered rule fail, on seeds 0--2 and on all 5 seeds. The random-selection control equals B1 (SA $0.636$ vs.\ $0.636$), so drawing more candidates is harmless and the damage comes from \emph{selection by $\hat v$}. In wall-clock on the TITAN RTX, SVDD-MLP costs $87$ s per 1000 molecules vs.\ $82$ s for B1 and $824$ s for best-of-10; the matched-wall-clock best-of-$N$ is therefore $N{=}1$, i.e.\ unguided, and SVDD-MLP loses to it as well.
+
+\textbf{Scaling in $M$ (A1).} $M{=}1$ equals unguided ($0.635$, validity $0.992$, as it must: one child, no choice). Already $M{=}5$ collapses (SA $0.024$, validity $0.045$), and $M{=}20$ is worse ($0.004$, validity $0.008$; Fig.~\ref{fig:diag}a). More candidates give the optimizer more room to exploit value-function error, the opposite of the monotone gain that best-of-$N$ shows ($0.761$, $0.800$, $0.831$ for $N{=}5,10,20$ on SA). Results are identical in direction for QED.
+
+\textbf{Estimator (A2).} The training-free SVDD-PM, which scores $r(\hat\G_0)$, is the best method on both rewards ($0.862$ SA, $0.590$ QED, validity $0.98$), above best-of-10 by $0.062$ and $0.022$, at $(M{+}1)T$ passes ($5500$ vs.\ $5000$), and its top-10\% SA reward ($0.998$) exceeds that of real QM9 molecules ($0.825$). The price is diversity: uniqueness drops to $0.54$ (SA) and $0.60$ (QED) from $0.96$ for best-of-10, i.e.\ it concentrates on a few high-reward molecules. The GNN value function passed the go/no-go on validation MSE ($0.01271$ vs.\ $0.01298$ for the MLP on seed 0, a margin of 2\%) but also collapses ($0.140$ SA, validity $0.227$); its variance across seeds is large.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/fig_main.pdf}
+\caption{Mean reward against network forward passes per molecule at $M{=}10$ (log $x$-axis; error bars: std over seeds, 3--5 seeds). Dotted line: unguided DiGress. SVDD-MLP and its variants use the same $500$ passes as B1 but fall below it; only SVDD-PM beats best-of-$N$, at a similar cost.}
+\label{fig:main}
+\end{figure*}
+
+\section{Ablations and Exploratory Analyses}
+Everything below was added after the pre-registered result was known and is exploratory; none enters the verdict. Table~\ref{tab:abl} summarizes them (SA, $M{=}10$, 3 seeds each).
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule Variant of SVDD-MLP & SA reward & validity & gain vs.\ B2\\\midrule
+argmax (primary, 5 seeds) & $0.029\pm0.052$ & 0.045 & $-0.770$\\
+softmax $\alpha{=}0.1$ & $0.669\pm0.001$ & 0.987 & $-0.130$\\
+softmax $\alpha{=}0.03$ & $0.674\pm0.002$ & 0.925 & $-0.126$\\
+softmax $\alpha{=}0.01$ & $0.127\pm0.054$ & 0.202 & $-0.672$\\
+refit on guided rollouts (H4) & $0.617\pm0.077$ & 0.816 & $-0.182$\\
+30k rollouts & $0.007\pm0.011$ & 0.013 & $-0.792$\\
+10k training steps & $0.313\pm0.069$ & 0.435 & $-0.486$\\
+wider network & $0.035\pm0.033$ & 0.062 & $-0.764$\\
+lower learning rate & $0.004\pm0.006$ & 0.006 & $-0.796$\\
+\bottomrule
+\end{tabular}
+\caption{Exploratory variants (not part of the verdict). Gain is the mean paired difference to best-of-10 ($0.800$); unguided is $0.636$.}
+\label{tab:abl}
+\end{table}
+
+\textbf{Softmax selection (H2).} Sampling $\propto e^{\hat v/\alpha}$ is the soft version of the rule. With $\alpha{=}0.1$, validity is restored ($0.987$) and the SA reward is $0.669$, $0.033$ above unguided but $0.130$ below best-of-10; at $\alpha{=}0.03$ it is $0.674$ (validity $0.925$); at $\alpha{=}0.01$ it collapses ($0.127$, validity $0.202$). Softmax thus interpolates between random selection and the failing argmax, with a small gain at best.
+
+\textbf{Refit on guided rollouts (H4).} If the failure is a distribution shift (the value function is trained on unguided states and queried on guided ones), training on states visited by the guided chain should help; this is the DAgger scheme~\cite{ross2011dagger}. I refit $\hat v$ for two rounds on rollouts of its own argmax policy. Validity recovers (SA $0.045\to0.816$; QED $0.018\to0.750$), which supports the distribution-shift explanation, but the SA reward ($0.617\pm0.077$) stays below unguided ($0.636$) and far below best-of-10, and QED ($0.374\pm0.188$) is below unguided ($0.463$). The first refit round still produces nearly only invalid molecules (invalid fraction $0.95$--$1.00$), so the recovery comes only from the second round.
+
+\textbf{Was the value function simply untuned?} On SA, 3 seeds each: 3$\times$ more rollouts ($30$k chains) gives reward $0.007$ (validity $0.013$), a wider/deeper network ($256\times3$) $0.035$ ($0.062$), a lower learning rate ($3{\times}10^{-4}$) $0.004$ ($0.006$), and 3$\times$ more training steps $0.313$ (validity $0.435$). All stay $0.49$ to $0.80$ below best-of-10 (gain $-0.486$ to $-0.796$); only the longer training keeps partial validity. The failure is therefore not an artifact of one configuration.
+
+\section{Limitations and Failure Analysis}
+\textbf{Why the learned value function fails.} (1) \emph{Weak within-parent ranking.} SVDD only needs the \emph{ordering of the $M$ siblings} of one parent. On held-out unguided rollouts the validation MSE improves on the constant predictor by only $12\%$ (SA: $0.0126$ vs.\ $0.0143$) and $3\%$ (QED: $0.0068$ vs.\ $0.0070$); the rank correlation with the realized reward is decent late in the chain ($0.64$ SA at $t/T\le0.2$) but falls to $0.08$ in the noisiest fifth (Fig.~\ref{fig:diag}b), and at $t{=}0$ on real molecules it is $0.42$ (SA, range $0.11$--$0.72$ over seeds) and $0.19$ (QED, $-0.00$ to $0.54$). Among the children of one parent (mean over up to $32$ parents, $4$ completions each, at $t/T\in\{0.8,0.5,0.2\}$) the Spearman correlation lies between $-0.13$ and $0.31$ over all value functions, i.e.\ about chance. Argmax then picks, 500 times in a row, the child on which the value function is \emph{most optimistic}, which is mostly error (the optimizer's curse). (2) \emph{Distribution shift.} The value function sees only unguided states; the guided chain leaves them. In a pilot on an early checkpoint the guided chains reached about 14 aromatic bonds on 9 atoms by $t{=}300$, whereas aromatic bonds are about 1\% of QM9 edges; such states decode to invalid molecules (reward 0). H4 supports this (validity recovers) but does not recover the reward, so the ranking error in (1) matters as well. I did not directly measure the aromatic-bond statistics on the final runs.
+
+\textbf{Reviewer objections.} \emph{The baseline is an oracle:} best-of-$N$ selects on the true reward, which favors it; this makes the negative result against it conservative, but SVDD-MLP also loses to unguided DiGress and to random selection, which need no oracle. \emph{One generator:} all results are conditional on one DiGress training run (seed 0); I did not train a second independent model (about 16 GPU-hours plus verification). A different checkpoint could give a better-conditioned value function. \emph{Tuning:} the SVDD arm uses fixed, untuned defaults, partly answered by the sensitivity study, but I did not tune $M$ jointly with $\alpha$, the architecture on guided data, or the loss (e.g.\ a ranking loss on siblings, which targets the failure directly). \emph{Reward headroom:} unguided DiGress already matches real QM9 on mean SA/QED ($0.636$ vs.\ $0.631$; $0.463$ vs.\ $0.466$), so improvements must come from the upper tail. \emph{Statistics:} the bootstrap CI is over molecules within seeds; the claim rests on the 5 seeds and the effect is 15$\times$ (SA) to 49$\times$ (QED) the seed noise, far from the threshold. With a single seed this would not be meaningful; with five it is.
+
+\textbf{What I would do next.} Train the value function on siblings with a ranking loss, on states from the guided chain (H4 with more rounds and a mix of unguided data), and evaluate on a second DiGress seed and on a larger molecular set; the docking-proxy reward in the proposal was dropped by its own rule (not started by Nov 20). The $<2$ h single-GPU fallback run was not executed separately, since the full runs superseded it. The talk reported 3 seeds (SVDD-MLP SA $0.008$, validity $0.015$); the final 5 seeds give $0.029$ and $0.045$ with the same verdict. Milestones after the talk slipped from Nov 14--22 to Nov 20; content is complete. The 10 talk-era run records carry commit \texttt{unknown} (documented in the repository).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig_diag.pdf}
+\caption{(a) Validity of SVDD-MLP (argmax) against $M$; the dotted line is unguided DiGress. (b) Validation Spearman correlation between predicted value and realised reward per noise level, mean$\pm$std over 5 seeds of the MLP value function (unguided rollouts).}
+\label{fig:diag}
+\end{figure}
+
+\section{Conclusion}
+On a frozen DiGress model for QM9, SVDD with a learned value function does not beat best-of-$N$ and does not beat unguided sampling: argmax selection exploits a value function whose sibling ranking is near chance, the guided chain drifts off the training distribution, and validity and reward collapse, more so as $M$ grows. Softmax selection and training the value function on guided rollouts remove the validity loss but not the reward gap, and the failure survives four value-function variants and a GNN. The training-free SVDD-PM, which uses the denoiser's own prediction of the clean graph, is the only SVDD variant that beats best-of-10 (at $(M{+}1)T$ passes and with lower diversity). The practical lesson is that SVDD's benefit hinges on a value function that ranks siblings well; here a value function regressed on unguided rollouts does not meet that, while the decoded prediction of the clean graph is a better signal.
+
+\section*{Contribution Table}\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.7in}>{\raggedright\arraybackslash}p{1.05in}>{\raggedright\arraybackslash}p{1.2in}@{}}
+\toprule Component & Origin & What I did\\\midrule
+DiGress model & cvignac/ DiGress @ \texttt{bdfa10c} (MIT) & Unmodified code and config; trained once and frozen; own propose wrapper \\
+SVDD & Li et al.~\cite{li2024svdd} (paper; reference repo read only) & Own batched implementation, ported to discrete graphs\\
+Value functions & Mine & MLP, GNN, PM; training and diagnostics\\
+Baselines, metrics, rule & Mine (RDKit for chemistry) & B1, B2, control, verdict code, sweeps, tables\\
+H4 refit & Mine, DAgger idea~\cite{ross2011dagger} & Exploratory, added after the verdict\\
+\bottomrule
+\end{tabular}\normalsize
+
+\section*{AI Tool Declaration}
+\small I used Claude Code (Anthropic) extensively. It wrote large parts of the code (repository scaffold, DiGress wrapper, SVDD and value-function code, experiment runner, evaluation harness, tests, job scripts), drafted the project plan and documentation, helped diagnose bugs, and drafted and edited this report. The research question, the experimental design and the pre-registered decision rule, the choice of what to run, the review of the code, and the checking of every reported number against the run records are mine. All numbers come from my runs (regenerated by \texttt{make reproduce}), and no number or reference was invented.\normalsize
+
+{\small
+\bibliographystyle{plainnat}
+\bibliography{refs}}
+\end{document}
