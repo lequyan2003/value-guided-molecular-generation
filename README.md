@@ -24,7 +24,7 @@ SA reward = (10 - SA)/9, invalid molecules score 0. Every number comes from the 
 **Verdict (pre-registered rule, `docs/PREREGISTRATION.md`): the hypothesis is rejected.** SVDD-MLP does not beat
 best-of-10 for either reward (SA gain -0.770 vs noise 0.052; QED gain -0.560 vs noise 0.011; validity 0.947 / 0.974 below
 unguided, 5 paired seeds; `release_results/tables/verdict.json`). The learned value function is exploited by argmax
-selection: it ranks the children of one parent barely better than chance (within-parent Spearman between -0.06 and 0.31) and the
+selection: it ranks the children of one parent barely better than chance (within-parent Spearman between -0.13 and 0.31 over all value functions and seeds) and the
 guided chains leave the data distribution, so the molecules become invalid. The collapse worsens with M (A1: M = 1 equals
 unguided, M = 5 and 20 collapse). Refitting the value function on its own guided rollouts (H4, exploratory) removes most of the
 collapse, which supports the distribution-shift explanation, but it still does not beat best-of-10 or unguided.
